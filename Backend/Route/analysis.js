@@ -50,6 +50,37 @@ async function fetchFinnhubQuote(candidates) {
   return null;
 }
 
+async function fetchYahooChartDirect(candidates) {
+  for (const sym of candidates) {
+    try {
+      const { data } = await axios.get(
+        `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}`,
+        {
+          params: { range: "7d", interval: "1d" },
+          headers: { "User-Agent": "Mozilla/5.0" },
+          timeout: 10000,
+        }
+      );
+
+      const result = data?.chart?.result?.[0];
+      const meta = result?.meta;
+      const price = meta?.regularMarketPrice ?? meta?.chartPreviousClose;
+
+      if (typeof price === "number" && price > 0) {
+        const closes = result?.indicators?.quote?.[0]?.close || [];
+        const fallbackHistory = closes.filter(
+          (v) => typeof v === "number" && v > 0
+        );
+        return { price, yahooSymbol: sym, fallbackHistory };
+      }
+    } catch (err) {
+      console.log(`Yahoo chart direct failed for ${sym}:`, err.message);
+    }
+  }
+
+  return null;
+}
+
 async function fetchQuote(candidates) {
   let lastError;
 
@@ -71,6 +102,11 @@ async function fetchQuote(candidates) {
   const finnhubResult = await fetchFinnhubQuote(candidates);
   if (finnhubResult) {
     return finnhubResult;
+  }
+
+  const chartDirectResult = await fetchYahooChartDirect(candidates);
+  if (chartDirectResult) {
+    return chartDirectResult;
   }
 
   throw lastError || new Error("Unable to fetch stock price");
