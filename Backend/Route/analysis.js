@@ -25,6 +25,31 @@ function getYahooSymbolCandidates(symbol) {
   return [...new Set([normalized, trimmed])];
 }
 
+async function fetchFinnhubQuote(candidates) {
+  const apiKey = process.env.FINNHUB_API_KEY;
+  if (!apiKey) return null;
+
+  for (const sym of candidates) {
+    try {
+      const { data } = await axios.get("https://finnhub.io/api/v1/quote", {
+        params: { symbol: sym, token: apiKey },
+        timeout: 10000,
+      });
+
+      if (data && typeof data.c === "number" && data.c > 0) {
+        const fallbackHistory = [data.pc, data.o, data.l, data.h, data.c].filter(
+          (v) => typeof v === "number" && v > 0
+        );
+        return { price: data.c, yahooSymbol: sym, fallbackHistory };
+      }
+    } catch (err) {
+      console.log(`Finnhub quote failed for ${sym}:`, err.message);
+    }
+  }
+
+  return null;
+}
+
 async function fetchQuote(candidates) {
   let lastError;
 
@@ -35,12 +60,17 @@ async function fetchQuote(candidates) {
         quote?.regularMarketPrice ?? quote?.regularMarketPreviousClose;
 
       if (price != null) {
-        return { price, yahooSymbol: sym };
+        return { price, yahooSymbol: sym, fallbackHistory: [] };
       }
     } catch (err) {
       lastError = err;
       console.log(`Quote failed for ${sym}:`, err.message);
     }
+  }
+
+  const finnhubResult = await fetchFinnhubQuote(candidates);
+  if (finnhubResult) {
+    return finnhubResult;
   }
 
   throw lastError || new Error("Unable to fetch stock price");
@@ -87,18 +117,22 @@ router.post("/", async (req, res) => {
   const yahooCandidates = getYahooSymbolCandidates(displaySymbol);
 
   try {
-    const { price, yahooSymbol } = await fetchQuote(yahooCandidates);
+    const { price, yahooSymbol, fallbackHistory } = await fetchQuote(yahooCandidates);
 
     const now = new Date();
     const weekAgo = new Date();
     weekAgo.setDate(now.getDate() - 7);
 
-    const history = await fetchHistory(
+    let history = await fetchHistory(
       yahooSymbol,
       weekAgo,
       now,
       yahooCandidates
     );
+
+    if (!history.length && fallbackHistory?.length) {
+      history = fallbackHistory;
+    }
 
     let news = [];
 
