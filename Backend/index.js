@@ -37,7 +37,7 @@ app.use(
     allowedHeaders: ["Content-Type", "Authorization"],
   })
 );
-app.options("*", cors({ origin: allowedOrigins, credentials: true }));
+app.options(/.*/, cors({ origin: allowedOrigins, credentials: true }));
 
 // ✅ BODY PARSER
 app.use(express.json());
